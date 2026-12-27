@@ -353,10 +353,7 @@ VOID LcCreate_MemMapInitAddressDetect(_Inout_ PLC_CONTEXT ctxLC)
     QWORD i, paCurrent = 0x100000000, cbChunk = 0x100000000;
     if(LcMemMap_IsInitialized(ctxLC)) { return; }
     if(ctxLC->Config.paMax) {
-        if(ctxLC->Config.paMax > 0x000000fffffff000) {
-            ctxLC->Config.paMax = 0x000000fffffff000;
-        }
-        LcCreate_MemMapInitAddressDetect_AddDefaultRange(ctxLC, ctxLC->Config.paMax);
+        LcCreate_MemMapInitAddressDetect_AddDefaultRange(ctxLC, min(ctxLC->Config.paMax, 1ULL << 48));
         return;
     }
     if(!LcAllocScatter1(ADDRDETECT_MAX + 1, &ppMEMs)) { return; }
@@ -987,8 +984,8 @@ EXPORTED_FUNCTION BOOL LcRead(_In_ HANDLE hLC, _In_ QWORD pa, _In_ DWORD cb, _Ou
     f = LcAllocScatter3(
         fFirst ? pbFirst : NULL,
         fLast ? pbLast : NULL,
-        cb - (fFirst ? 0x1000 - (pa & 0xfff) : 0) - (fLast ? (pa + cb) & 0xfff : 0),
-        pb + ((pa & 0xfff) ? 0x1000 - (pa & 0xfff) : 0),
+        cb - (fFirst ? min(cb, 0x1000 - (pa & 0xfff)) : 0) - (fLast ? (pa + cb) & 0xfff : 0),
+        pb + ((fFirst && (cMEMs > 1)) ? 0x1000 - (pa & 0xfff) : 0),
         (DWORD)cMEMs,
         &ppMEMs
     );

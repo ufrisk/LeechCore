@@ -530,6 +530,7 @@ BOOL DeviceFile_MsCrashCoreDumpInitialize_BitmapFullOrActiveMemory(_In_ PLC_CONT
         cb = (iPage - iPageBase) << 12;
         if(!LcMemMap_AddRange(ctxLC, iPageBase << 12, cb, cbFileBase)) {
             lcprintf(ctxLC, "DEVICE: FAIL: unable to add range to memory map. (%016llx %016llx %016llx)\n", iPageBase << 12, cb, cbFileBase);
+            LocalFree(pb);
             return FALSE;
         }
     }
@@ -539,6 +540,7 @@ fail:
     if(!fResult) {
         lcprintf(ctxLC, "DEVICE: FAIL: error parsing 64-bit full bitmap dump.\n");
     }
+    LocalFree(pb);
     return fResult;
 }
 
