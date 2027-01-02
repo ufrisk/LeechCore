@@ -1,6 +1,6 @@
 // memmap.c : implementation : memory map.
 //
-// (c) Ulf Frisk, 2020-2026
+// (c) Ulf Frisk, 2020-2027
 // Author: Ulf Frisk, pcileech@frizk.net
 //
 

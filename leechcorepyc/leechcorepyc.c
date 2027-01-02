@@ -1,6 +1,6 @@
 //	leechcorepyc.c : Implementation of the LeechCore Python API
 //
-// (c) Ulf Frisk, 2020-2026
+// (c) Ulf Frisk, 2020-2027
 // Author: Ulf Frisk, pcileech@frizk.net
 //
 #include "leechcorepyc.h"
@@ -663,7 +663,17 @@ DWORD LeechCorePYC_KeepaliveThread(_In_ PHANDLE ctx)
     return 1;
 }
 
-// [{'base': int, 'size': int, 'offset': int}, ...]
+static void
+LcPy_StopKeepalive(PyObj_LeechCore *self)
+{
+    PHANDLE ctx = self->phLCkeepalive;
+    if(ctx) {
+        // Detach before signalling the thread, which owns and frees ctx.
+        self->phLCkeepalive = NULL;
+        *ctx = NULL;
+    }
+}
+
 static int
 LcPy_SetKeepalive(PyObj_LeechCore *self, PyObject *pyKeepalive, void *closure)
 {
@@ -674,9 +684,7 @@ LcPy_SetKeepalive(PyObj_LeechCore *self, PyObject *pyKeepalive, void *closure)
         if(self->phLCkeepalive) { return 0; }    // keepalive thread already running -> success!
         if(!(self->phLCkeepalive = LocalAlloc(LMEM_ZEROINIT, sizeof(HANDLE)))) { goto fail; }
         *self->phLCkeepalive = self->hLC;
-        Py_BEGIN_ALLOW_THREADS;
         hThread = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE)LeechCorePYC_KeepaliveThread, self->phLCkeepalive, 0, NULL);
-        Py_END_ALLOW_THREADS;
         if(!hThread) {
             LocalFree(self->phLCkeepalive);
             self->phLCkeepalive = NULL;
@@ -684,10 +692,7 @@ LcPy_SetKeepalive(PyObj_LeechCore *self, PyObject *pyKeepalive, void *closure)
         }
         CloseHandle(hThread);
     } else {
-        if(self->phLCkeepalive) {
-            *self->phLCkeepalive = 0;       // keepalive memory allocation is free'd by keepalive thread
-            self->phLCkeepalive = NULL;
-        }
+        LcPy_StopKeepalive(self);
     }
     fResult = TRUE;
 fail:
@@ -769,29 +774,47 @@ LcPy_init(PyObj_LeechCore *self, PyObject *args, PyObject *kwds)
     return 0;
 }
 
+/*
+* Release the connection once, whether closed explicitly or by Python.
+*/
+static void
+LcPy_CloseInternal(PyObj_LeechCore *self)
+{
+    DWORD i;
+    HANDLE hLC = self->hLC;
+    BOOL fTlp = self->fnTlpReadCB != NULL;
+    BOOL fBar = self->fnBarCB != NULL;
+    if(!self->fValid) { return; }
+    self->fValid = FALSE;
+    self->hLC = NULL;
+    LcPy_StopKeepalive(self);
+    Py_BEGIN_ALLOW_THREADS;
+    if(fTlp) {
+        LcCommand(hLC, LC_CMD_FPGA_TLP_CONTEXT, 0, NULL, NULL, 0);
+        LcCommand(hLC, LC_CMD_FPGA_TLP_FUNCTION_CALLBACK, 0, NULL, NULL, 0);
+    }
+    if(fBar) {
+        LcCommand(hLC, LC_CMD_FPGA_BAR_CONTEXT, 0, NULL, NULL, 0);
+        LcCommand(hLC, LC_CMD_FPGA_BAR_FUNCTION_CALLBACK, 0, NULL, NULL, 0);
+    }
+    if(fTlp || fBar) { Sleep(5); }
+    LcClose(hLC);
+    Py_END_ALLOW_THREADS;
+    Py_CLEAR(self->fnBarCB);
+    Py_CLEAR(self->fnTlpReadCB);
+    Py_CLEAR(self->pyBarListAll);
+    for(i = 0; i < 6; i++) {
+        Py_CLEAR(self->pyBarDictSingle[i]);
+    }
+}
+
 static void
 LcPy_dealloc(PyObj_LeechCore *self)
 {
-    DWORD i;
-    self->fValid = FALSE;
-    if(self->fnTlpReadCB) {
-        Py_BEGIN_ALLOW_THREADS;
-        LcCommand(self->hLC, LC_CMD_FPGA_TLP_CONTEXT, 0, NULL, NULL, 0);
-        LcCommand(self->hLC, LC_CMD_FPGA_TLP_FUNCTION_CALLBACK, 0, NULL, NULL, 0);
-        Sleep(5);
-        Py_END_ALLOW_THREADS;
-    }
-    Py_BEGIN_ALLOW_THREADS;
-    if(self->phLCkeepalive) { *self->phLCkeepalive = 0; }     // keepalive memory allocation is free'd by keepalive thread
-    LcClose(self->hLC);
-    self->hLC = 0;
-    Py_END_ALLOW_THREADS;
-    Py_XDECREF(self->fnBarCB);
-    Py_XDECREF(self->fnTlpReadCB);
-    Py_XDECREF(self->pyBarListAll);
-    for(i = 0; i < 6; i++) {
-        Py_XDECREF(self->pyBarDictSingle[i]);
-    }
+    PyTypeObject *type = Py_TYPE(self);
+    LcPy_CloseInternal(self);
+    ((freefunc)PyType_GetSlot(type, Py_tp_free))(self);
+    Py_DECREF(type);
 }
 
 // () -> None
@@ -799,8 +822,8 @@ static PyObject*
 LcPy_Close(PyObj_LeechCore *self, PyObject *args)
 {
     if(!self->fValid) { return PyErr_Format(PyExc_RuntimeError, "LeechCore object not initialized."); }
-    LcPy_dealloc(self);
-    return Py_BuildValue("s", NULL);    // None returned on success.
+    LcPy_CloseInternal(self);
+    Py_RETURN_NONE;
 }
 
 /*

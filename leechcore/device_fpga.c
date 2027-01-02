@@ -7,7 +7,7 @@
 //     - FT2232H/FT245 protocol - access FPGA via FT2232H USB2 instead of FT601 USB3.
 //     - Other devices with plugin driver - ZDMA etc.
 //
-// (c) Ulf Frisk, 2017-2026
+// (c) Ulf Frisk, 2017-2027
 // Author: Ulf Frisk, pcileech@frizk.net
 //
 #include "leechcore.h"

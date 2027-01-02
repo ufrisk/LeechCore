@@ -1,6 +1,6 @@
 // leechcore.c : core implementation of the LeechCore physical memory acquisition library.
 //
-// (c) Ulf Frisk, 2020-2026
+// (c) Ulf Frisk, 2020-2027
 // Author: Ulf Frisk, pcileech@frizk.net
 //
 
